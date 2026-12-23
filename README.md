@@ -1,8 +1,8 @@
 # Keep storefront release events moving when your endpoint misses one
 
-I build storefronts too, so I care about the exact moment a checkout or theme release goes from fine to confusing. This repo is a small TypeScript service that uses Infrai with a single `INFRAI_API_KEY` for both halves of the job: checking webhook deliveries from the account control plane, then pushing missed release events into a queue and driving them again.
+I build storefronts, so I care about the moment a checkout or theme release flips from green to confusing. This repo is a small TypeScript service that uses Infrai with a single `INFRAI_API_KEY` for both sides of that job: checking webhook deliveries from the account control plane, then pushing the missed release events into a queue and re-driving them.
 
-That is the whole point here. If a release event never made it to your backend, you can query deliveries and replay the queue with the same base URL and the same credential. No extra handoff service. Less glue.
+The point is practical. If a release event did not land in your backend, you query deliveries and re-drive the queue with the same base URL and the same credential. No extra glue service in between.
 
 ## The flow in code first
 
@@ -16,11 +16,11 @@ if (failed.needsReplay) {
 }
 ```
 
-That handoff is what this example is modeling.
+That is the handoff this example is about.
 
 ## What this models
 
-The domain here is a storefront release pipeline:
+The domain is a storefront release pipeline:
 
 - build events arrive from a webhook
 - failed deliveries are inspected by webhook id
@@ -28,7 +28,7 @@ The domain here is a storefront release pipeline:
 - a missed `release.completed` event is published to a queue for replay
 - the queue dead-letter set is re-driven for another delivery attempt
 
-One thing actually matters here: store the webhook signing secret and verify it when the event arrives. This example does that with HMAC SHA-256 before accepting the payload.
+The one real gotcha: store the webhook signing secret and verify it on receipt. This example does that with HMAC SHA-256 before it accepts the event.
 
 ## Running it locally
 
@@ -68,7 +68,7 @@ npm test
 
 ## A quick demo script
 
-The demo script shows the same decision path without starting Express:
+The demo script shows the same business decision without starting Express:
 
 ```bash
 npm run demo
@@ -78,25 +78,25 @@ It prints the replay plan for a missed storefront release.
 
 ## Why this shape instead of vendor webhooks plus Svix or your own retry worker
 
-For the same flow, the other stack usually means at least:
+For the same flow, the alternative stack would have needed at least:
 
 - 2 signups: your platform vendor plus Svix, or your platform vendor plus your queue provider
 - 2 or 3 sets of credentials: vendor webhook auth, retry system auth, and often queue auth
-- one thing you still have to write yourself: the handoff that turns failed webhook deliveries into queue replay work
+- one piece you would have written yourself: the handoff that turns failed webhook deliveries into queue replay work
 
-Here, delivery inspection on the account side and replay on the queue side sit behind one key and one API.
+Here the account-side delivery inspection and the queue-side replay sit behind one key and one API.
 
 ## Notes from using it on storefront work
 
-`account.keys.create` can mint a temporary key if you want a separate worker credential for this service. If you create a key, save the plaintext value immediately. You only see it once.
+`account.keys.create` can mint a temporary key if you want a separate worker credential for this service. When you create a key, save the plaintext value right away because you only get it once.
 
 ## Setting up for real use: Storefront Release Event Backstop
 
-Above is the happy path. For production, use this as the checklist. The details below apply to Storefront Release Event Backstop.
+Above is the happy path. The production checklist: The details below apply to Storefront Release Event Backstop.
 
 **Account & key**
 
-**Storefront Release Event Backstop:** Your key comes from the [Infrai console](https://infrai.cc) (Google/GitHub); one key, one bill, no SDK required for any of it. Full account & top-up guide: https://docs.infrai.cc.
+**Storefront Release Event Backstop:** Your key comes from the [Infrai console](https://infrai.cc) (Google/GitHub); one key, one bill, no SDK to install for any of it. Full account & top-up guide: https://docs.infrai.cc.
 
 **Storefront Release Event Backstop: Scheduled / background work**
 - **Storefront Release Event Backstop:** Server-side jobs keep running and **consuming credit** — monitor `GET /v1/account/usage` and set an auto-recharge threshold.
@@ -105,4 +105,7 @@ Above is the happy path. For production, use this as the checklist. The details 
 ## Questions people ask
 
 **Is there an SDK I should install first?**  
-No. `src/infrai_client.ts` reaches `account.webhooks.deliveries` over plain HTTP, which is why the whole setup is `npx tsx` plus one environment variable. For a storefront release event recovery example, that is the full dependency story.
+No. `src/infrai_client.ts` reaches `account.webhooks.deliveries` over plain HTTP, which is why the whole setup is `npx tsx` plus one environment variable. For a storefront release event recovery example that is the entire dependency story.
+
+**What if my handler runs twice for the same message?**  
+That is expected on a missed ack. Keep the handler idempotent — the example keys work by message id for exactly this reason.
